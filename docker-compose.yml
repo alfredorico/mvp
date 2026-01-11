@@ -1,0 +1,45 @@
+services:
+  api: &app-base
+    build:
+      context: ./mvp-api
+      dockerfile: Dockerfile.dev
+    volumes:
+      - ./mvp-api:/app
+      - bundle:/bundle
+    environment: &app-env
+      DB_HOST: db
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      EDITOR: ${EDITOR:-nano}
+    ports:
+      - "3000:3000"
+    stdin_open: true
+    tty: true
+    depends_on:
+      - db
+
+  frontend:
+    build:
+      context: ./mvp-web-react
+      dockerfile: Dockerfile.dev
+    volumes:
+      - ./mvp-web-react:/app
+      - node_packages:/app/node_modules
+    ports:
+      - "5173:5173"
+    stdin_open: true
+    tty: true
+
+  db:
+    image: postgres:15
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+
+volumes:
+  postgres_data:
+  bundle:
+  node_packages:
