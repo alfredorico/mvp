@@ -72,6 +72,10 @@ module Api
       end
 
       def logout
+        # Revoke the current access token's JTI
+        revoke_current_access_token
+
+        # Revoke the refresh token (existing behavior)
         raw_refresh_token = cookies.signed[:refresh_token]
         AuthenticationService.logout(raw_refresh_token: raw_refresh_token)
         clear_refresh_token_cookie
@@ -115,6 +119,30 @@ module Api
 
       def access_token_expiry_seconds
         ENV.fetch("ACCESS_TOKEN_EXPIRY_MINUTES", 15).to_i * 60
+      end
+
+      def revoke_current_access_token
+        token = extract_token_from_header
+        return if token.blank?
+
+        begin
+          payload = JwtService.decode(token)
+          RevokedToken.revoke!(
+            jti: payload[:jti],
+            expires_at: Time.at(payload[:exp]),
+            revoked_by: "logout"
+          )
+        rescue JwtService::DecodeError
+          # Token is invalid/expired, nothing to revoke
+          Rails.logger.info("Could not revoke access token during logout: invalid token")
+        end
+      end
+
+      def extract_token_from_header
+        auth_header = request.headers["Authorization"]
+        return nil if auth_header.blank?
+
+        auth_header.split(" ").last
       end
     end
   end

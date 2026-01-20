@@ -12,6 +12,11 @@ class User < ApplicationRecord
   normalizes :email, with: ->(email) { email.strip.downcase }
 
   def revoke_all_sessions!
+    # Revoke all refresh tokens
     refresh_tokens.active.update_all(revoked: true)
+
+    # Note: We can't revoke ALL access tokens because we only track revoked JTIs
+    # Access tokens will naturally expire within 15 minutes
+    # For immediate revocation of all tokens, consider token versioning
   end
 end

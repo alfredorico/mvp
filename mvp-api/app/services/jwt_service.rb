@@ -17,12 +17,19 @@ class JwtService
       decoded = JWT.decode(token, secret_key, true, {
         algorithm: "HS256",
         verify_expiration: true,
-        verify_iat: true
+        verify_iat: true,
+        verify_jti: ->(jti, payload) {
+          # Return true if JTI is valid (not revoked)
+          # Return false if JTI is revoked
+          !RevokedToken.revoked?(jti)
+        }
       })
 
       HashWithIndifferentAccess.new(decoded.first)
     rescue JWT::ExpiredSignature
       raise ExpiredError, "Token has expired"
+    rescue JWT::InvalidJtiError
+      raise InvalidError, "Token has been revoked"
     rescue JWT::DecodeError => e
       raise InvalidError, "Invalid token: #{e.message}"
     end

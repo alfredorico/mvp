@@ -155,8 +155,35 @@ Base URL: `http://localhost:3000/api/v1/auth`
 ```
 
 **Side Effects**:
+- Revokes the current access token immediately (adds JTI to revocation list)
 - Revokes the refresh token in database
 - Clears the refresh token cookie
+
+### Access Token Revocation (Immediate Logout)
+
+Access tokens are immediately revoked upon logout, providing enhanced security.
+
+**How it works:**
+1. When a user logs out, the current access token's JTI (JWT ID) is added to a revocation list in the database
+2. All subsequent requests with that token are rejected, even if the token hasn't expired yet
+3. This prevents stolen or captured tokens from being used after logout
+
+**Security benefits:**
+- **Immediate revocation**: Tokens are invalid instantly after logout (no 15-minute window)
+- **Stolen token protection**: Captured tokens can be revoked immediately
+- **Audit trail**: Track when and why tokens were revoked
+
+**Database tracking:**
+- Revoked tokens are stored in the `revoked_tokens` table
+- Each entry includes the JTI, expiration time, and revocation reason
+- Expired entries can be cleaned up manually or via scheduled job
+
+**Error response when using revoked token:**
+```json
+{
+  "error": "Token has been revoked"
+}
+```
 
 ---
 
@@ -328,8 +355,22 @@ echo "New Access Token: $ACCESS_TOKEN"
 ```bash
 curl -v \
   -X DELETE \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
   -b "$COOKIE_JAR" \
   "$API_URL/auth/logout" | jq
+```
+
+**Verify token is revoked:**
+```bash
+# Try to use the same access token after logout
+curl -v \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  "$API_URL/me" | jq
+
+# Expected response (401 Unauthorized):
+# {
+#   "error": "Token has been revoked"
+# }
 ```
 
 **Clean up cookies**:
@@ -386,11 +427,20 @@ curl -s \
   "$API_URL/me" | jq
 
 echo -e "\n=== 5. Logging out ==="
-curl -s -b "$COOKIE_JAR" \
+curl -s \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -b "$COOKIE_JAR" \
   -X DELETE \
   "$API_URL/auth/logout" | jq
 
-echo -e "\n=== 6. Cleanup ==="
+echo -e "\n=== 6. Verify token is revoked ==="
+echo "Attempting to access protected endpoint with revoked token..."
+curl -s \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  "$API_URL/me" | jq
+echo "(Should return: Token has been revoked)"
+
+echo -e "\n=== 7. Cleanup ==="
 rm -f "$COOKIE_JAR"
 echo "Cookie jar removed"
 ```
@@ -510,6 +560,7 @@ Refresh tokens are stored with these security settings:
 |--------|--------------|-------|
 | 401 | "Missing authorization token" | No Authorization header |
 | 401 | "Token has expired" | Access token expired |
+| 401 | "Token has been revoked" | Access token was revoked (logout) |
 | 401 | "Invalid token: ..." | Malformed or invalid JWT |
 | 401 | "User not found" | User ID in token doesn't exist |
 | 401 | "Invalid email or password" | Login credentials incorrect |
